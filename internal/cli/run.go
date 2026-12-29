@@ -52,6 +52,9 @@ func runRun(args []string, entries []handbook.Entry, stdin io.Reader, stdout, st
 	cmd.Stdout = io.MultiWriter(stdout, write)
 	cmd.Stderr = io.MultiWriter(stderr, write)
 	cmd.Env = runEnv(os.Environ(), stdout)
+	// A background process can inherit the output pipes. Bound the wait for
+	// them to close after the command exits, without limiting the command itself.
+	cmd.WaitDelay = time.Second
 
 	// Ctrl+C reaches the command too. Oopsdex waits for it to end, and then says nothing,
 	// because the person stopped it on purpose.
@@ -85,7 +88,7 @@ func runRun(args []string, entries []handbook.Entry, stdin io.Reader, stdout, st
 		fmt.Fprintf(out, "\noopsdex: %q failed with exit code %d.\n\n", strings.Join(command, " "), code)
 		printRunReports(out, sources)
 		return code, nil
-	case err != nil:
+	case err != nil && !errors.Is(err, exec.ErrWaitDelay):
 		return 0, fmt.Errorf("can't start %q: %w", command[0], err)
 	}
 	return exitOK, nil

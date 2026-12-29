@@ -4,12 +4,14 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 // TestRunHelper is the command that the tests of run start. It is this test program again,
@@ -19,6 +21,19 @@ func TestRunHelper(t *testing.T) {
 		t.Skip("only started by the tests of run")
 	}
 	args := os.Args[slices.Index(os.Args, "--")+1:]
+	if args[0] == "linger" {
+		time.Sleep(3 * time.Second)
+		fmt.Println("late output")
+		os.Exit(0)
+	}
+	if args[0] == "background" {
+		child := exec.Command(os.Args[0], "-test.run=^TestRunHelper$", "--", "linger")
+		child.Stdout, child.Stderr = os.Stdout, os.Stderr
+		if err := child.Start(); err != nil {
+			t.Fatal(err)
+		}
+		args = args[1:]
+	}
 	fmt.Println("building the app")
 	switch args[0] {
 	case "known":
@@ -72,6 +87,26 @@ func TestRun(t *testing.T) {
 
 	if _, out, _ := oopsdex("", helper(t, "env")...); !strings.Contains(out, "PYTHONUNBUFFERED=1") {
 		t.Errorf("Python must show its output right away:\n%s", out)
+	}
+}
+
+func TestRunDoesNotWaitForBackgroundOutput(t *testing.T) {
+	for _, tt := range []struct {
+		what string
+		code int
+	}{{"ok", 0}, {"known", 3}} {
+		args := append(helper(t, "background"), tt.what)
+		code, out, errOut := oopsdex("", args...)
+		// Check which output arrived instead of timing the test process itself.
+		if code != tt.code || out != "building the app\n" {
+			t.Errorf("%s: exit code %d, stdout %q, stderr %q", tt.what, code, out, errOut)
+		}
+		if tt.code == 0 && errOut != "" {
+			t.Errorf("successful command: unexpected error %q", errOut)
+		}
+		if tt.code != 0 && !strings.Contains(errOut, "failed with exit code 3") {
+			t.Errorf("missing failure explanation: %q", errOut)
+		}
 	}
 }
 
